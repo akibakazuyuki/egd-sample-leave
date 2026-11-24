@@ -406,15 +406,30 @@ def cmd_coverage(args) -> int:
     return 0
 
 
-def red_check(root: Path, cfg: dict, cycle: str) -> tuple[bool, dict]:
+def changed_examples(root: Path, cycle: str) -> list[str] | None:
+    """Example ids that are new or changed against the committed contract.
+    None when there is no committed contract to compare with."""
+    path = rel(root, cycle_dir(root, cycle) / "contract.yaml")
+    try:
+        before = {e["id"]: e for e in parse_examples(git(root, "show", f"HEAD:{path}"))}
+    except EgdError:
+        return None
+    return [e["id"] for e in contract_examples(root, cycle) if before.get(e["id"]) != e]
+
+
+def red_check(root: Path, cfg: dict, cycle: str, only: list[str] | None = None) -> tuple[bool, dict]:
+    """Acceptance tests must fail before implementation. On a re-seal, `only` limits
+    the check to new or changed examples: the others are already implemented."""
     junit = root / EGD_DIR / "out" / f"{cycle}-red.xml"
     code = run_cmd(root, cfg["acceptance_cmd"], cycle, junit)
     results = parse_junit(junit)
     ids = [e["id"] for e in contract_examples(root, cycle)]
+    if only is not None:
+        ids = [i for i in ids if i in set(only)]
     passing = [i for i in ids if results.get(i) == "pass"]
     unseen = [i for i in ids if i not in results]
     ok = code != 0 and not passing and not unseen
-    return ok, {"exit_code": code, "passing_before_impl": passing, "not_run": unseen}
+    return ok, {"exit_code": code, "checked": ids, "passing_before_impl": passing, "not_run": unseen}
 
 
 def cmd_red_check(args) -> int:
@@ -437,16 +452,21 @@ def cmd_lock(args) -> int:
     cov = coverage(root, cfg, args.cycle)
     if cov["missing"] or not cov["examples"]:
         raise EgdError("coverage check failed; run `egd coverage` first")
-    red = None
-    if not args.skip_red:
-        ok, red = red_check(root, cfg, args.cycle)
-        if not ok:
-            raise EgdError(f"red check failed: {red}")
     lock_path = d / "contract.lock"
     prev = read_json(lock_path, None)
+    red = None
+    if not args.skip_red:
+        only = None
+        if prev and args.relock:
+            only = changed_examples(root, args.cycle)
+            if only == []:
+                raise EgdError("re-seal has no new or changed examples")
+        ok, red = red_check(root, cfg, args.cycle, only)
+        if not ok:
+            raise EgdError(f"red check failed: {red}")
     version = (prev["version"] + 1) if prev else 1
     if prev and not args.relock:
-        raise EgdError("already locked; re-locking needs --relock and must be done by a human")
+        raise EgdError("already sealed; re-sealing needs --reseal and must be done by a human")
     tag = f"egd/{args.cycle}/v{version}"
     if args.git and git(root, "tag", "--list", tag, check=False).strip():
         raise EgdError(f"tag {tag} already exists")
@@ -466,7 +486,7 @@ def cmd_lock(args) -> int:
         paths = [rel(root, lock_path), *files.keys()]
         try:
             git(root, "add", "--", *paths)
-            git(root, "commit", "-m", f"egd: lock contract {args.cycle} v{version}")
+            git(root, "commit", "-m", f"egd: seal acceptance criteria {args.cycle} v{version}")
         except EgdError:
             # Roll back so a failed commit does not leave a half-made lock.
             git(root, "reset", "-q", "--", *paths, check=False)
@@ -476,21 +496,47 @@ def cmd_lock(args) -> int:
                 lock_path.unlink()
             raise
         git(root, "tag", tag)
-        print(f"Committed and tagged {tag}. Push with: git push origin {tag}")
+        branch = f"{SEAL_BRANCH}/{args.cycle}/v{version}"
+        git(root, "branch", "-f", branch, "HEAD", check=False)
+        print(f"Committed and tagged {tag}. Push with: git push origin {tag}\n"
+              f"If tags cannot be pushed from here, push the seal branch instead: git push origin {branch}")
     else:
-        print(f"Locked {args.cycle} v{version}. Commit it, then: git tag {tag}")
+        print(f"Sealed {args.cycle} v{version}. Commit it, then: git tag {tag}")
     return 0
 
 
-def latest_tag(root: Path, cycle: str) -> str | None:
-    out = git(root, "tag", "--list", f"egd/{cycle}/v*", check=False)
-    tags = [t.strip() for t in out.splitlines() if t.strip()]
-    def ver(t):
+SEAL_BRANCH = "egd-seal"
+
+
+def seal_refs(root: Path, cycle: str) -> dict:
+    """Seal versions -> git ref. A seal is the tag egd/<ID>/v<N>, or, where tags
+    cannot be pushed (some hosted agents only push branches), the branch
+    egd-seal/<ID>/v<N>. If both exist for a version they must point to the same commit."""
+    refs: dict = {}
+    def ver(name):
         try:
-            return int(t.rsplit("/v", 1)[1])
+            return int(name.rsplit("/v", 1)[1])
         except (IndexError, ValueError):
-            return -1
-    return max(tags, key=ver) if tags else None
+            return None
+    out = git(root, "for-each-ref", "--format=%(refname)",
+              f"refs/tags/egd/{cycle}/", f"refs/heads/{SEAL_BRANCH}/{cycle}/",
+              f"refs/remotes/origin/{SEAL_BRANCH}/{cycle}/", check=False)
+    for full in (l.strip() for l in out.splitlines()):
+        v = ver(full)
+        if v is None:
+            continue
+        short = full.split("/", 2)[2]  # tags/x -> x, heads/x -> x, remotes/origin/x -> origin/x
+        sha = git(root, "rev-parse", f"{full}^{{commit}}").strip()
+        if v in refs and refs[v][1] != sha:
+            raise EgdError(f"seal v{v} of {cycle} points to different commits ({refs[v][0]}, {short})")
+        if v not in refs or full.startswith("refs/tags/"):
+            refs[v] = (short, sha)
+    return {v: r for v, (r, _) in refs.items()}
+
+
+def latest_tag(root: Path, cycle: str) -> str | None:
+    refs = seal_refs(root, cycle)
+    return refs[max(refs)] if refs else None
 
 
 def check_lock(root: Path, cfg: dict, cycle: str, ref: str | None) -> dict:
@@ -500,7 +546,7 @@ def check_lock(root: Path, cfg: dict, cycle: str, ref: str | None) -> dict:
     else:
         lock = read_json(root / lock_rel, None)
         if lock is None:
-            raise EgdError(f"no lock for cycle {cycle}")
+            raise EgdError(f"no seal for cycle {cycle}")
     changed, missing = [], []
     for path, digest in lock["files"].items():
         p = root / path
@@ -528,8 +574,13 @@ def cmd_check_lock(args) -> int:
 
 
 def boundary(root: Path, cfg: dict, cycle: str, base: str) -> dict:
-    out = git(root, "diff", "--name-only", f"{base}...HEAD")
-    files = [f for f in out.splitlines() if f.strip()]
+    # With criss-cross history there can be several merge bases. A file counts as
+    # changed by this branch only if it differs from every one of them.
+    bases = git(root, "merge-base", "--all", base, "HEAD").split() or [base]
+    files = None
+    for b in bases:
+        names = [f for f in git(root, "diff", "--name-only", b, "HEAD").splitlines() if f.strip()]
+        files = names if files is None else [f for f in files if f in set(names)]
     cdir = f"{EGD_DIR}/cycles/{cycle}/"
     allowed_meta = {cdir + "assumptions.json", cdir + "metrics.json", cdir + "report.md",
                     cdir + "decisions.json", cdir + "verify.json"}
@@ -626,9 +677,9 @@ def cmd_ci(args) -> int:
     git(root, "fetch", "--tags", "--force", check=False)
     ref = latest_tag(root, cycle)
     if not ref:
-        raise EgdError(f"no lock tag egd/{cycle}/v* found; Gate 1 not completed")
+        raise EgdError(f"no seal (tag egd/{cycle}/v* or branch {SEAL_BRANCH}/{cycle}/v*) found; Gate 1 not completed")
     res = verify(root, cfg, cycle, ref, args.base_sha, restore=True)
-    res["tag_versions"] = [t for t in git(root, "tag", "--list", f"egd/{cycle}/v*").split()]
+    res["tag_versions"] = [r for _, r in sorted(seal_refs(root, cycle).items())]
     out = root / EGD_DIR / "out" / f"{cycle}-verify.json"
     write_json(out, res)
     summary = render_summary(cycle, res)
@@ -645,7 +696,7 @@ def render_summary(cycle: str, res: dict) -> str:
     acc = res["acceptance"]["results"]
     passed = sum(1 for v in acc.values() if v == "pass")
     lines = [f"## EGD verify: {cycle} — {'PASS' if res['ok'] else 'FAIL'}", ""]
-    lines.append(f"- Lock {lock.get('ref') or 'working tree'} (v{lock['version']}): "
+    lines.append(f"- Seal {lock.get('ref') or 'working tree'} (v{lock['version']}): "
                  f"{'OK' if lock['ok'] else 'TAMPERED'}")
     for k in ("changed", "missing", "added"):
         if lock.get(k):
@@ -687,10 +738,10 @@ def cmd_report(args) -> int:
     passed = sum(1 for v in acc.values() if v == "pass")
     title = args.title or args.cycle
     head = [f"# {args.cycle} {title} — {'受入判断待ち' if res['ok'] else '検証失敗'}", ""]
-    head.append(f"契約 v{lock.get('version', '?')} · 検証 {res['at']} · "
-                f"ロック照合 {'OK' if res['lock']['ok'] else '不一致'}")
+    head.append(f"受入基準 v{lock.get('version', '?')} · 検証 {res['at']} · "
+                f"シール照合 {'OK' if res['lock']['ok'] else '不一致（改ざんの可能性）'}")
     if lock.get("history"):
-        head.append(f"**注意：Gate 1以降に契約が再ロックされています（v{lock['version']}）。変更内容を確認してください。**")
+        head.append(f"**注意：Gate 1以降に受入基準のシールが貼り直されています（v{lock['version']}）。変更内容を確認してください。**")
     head.append("")
     line = f"具体例 {passed}/{len(acc)} PASS"
     if res.get("regression"):
@@ -731,7 +782,7 @@ def cmd_report(args) -> int:
     ev = metrics.get("events", [])
     impl = _duration(ev, "gate1_locked", "verified")
     if impl is not None:
-        detail.append(f"**所要時間**：ロックから検証まで {impl} 分")
+        detail.append(f"**所要時間**：シールから検証まで {impl} 分")
         detail.append("")
     evidence = d / "evidence"
     if evidence.is_dir():
@@ -794,7 +845,7 @@ def cmd_status(args) -> int:
         dec = read_json(d / "decisions.json", [])
         state = "draft"
         if lock:
-            state = f"locked v{lock['version']}"
+            state = f"sealed v{lock['version']}"
         if ver:
             state += ", verify " + ("PASS" if ver["ok"] else "FAIL")
         if dec:
@@ -815,7 +866,7 @@ GIT_DANGER = [
     (re.compile(r"\bgit\s+tag\s+(-d|-f|--delete|--force)\b"), "tag rewrite"),
     (re.compile(r"\bgit\s+(merge|rebase)\b[^\n;&|]*\bmain\b"), "merge involving main"),
 ]
-RELOCK = re.compile(r"egd(\.py)?\s+lock\b[^\n;&|]*--relock")
+RELOCK = re.compile(r"egd(\.py)?\s+(lock|seal)\b[^\n;&|]*--re(lock|seal)")
 
 
 def guard_decision(root: Path, cfg: dict, payload: dict) -> str | None:
@@ -876,8 +927,8 @@ def cmd_guard(args) -> int:
         with open(log, "a", encoding="utf-8") as f:
             f.write(json.dumps({"at": now(), "tool": payload.get("tool_name"), "reason": reason},
                                ensure_ascii=False) + "\n")
-        print(f"EGD guard: {reason}. Locked acceptance criteria and protected files "
-              f"cannot be changed by the implementing agent. If the contract is wrong, "
+        print(f"EGD guard: {reason}. Sealed acceptance criteria and protected files "
+              f"cannot be changed by the implementing agent. If the acceptance criteria are wrong, "
               f"stop and ask the human (reject type 2 or 4).", file=sys.stderr)
         return 2
     return 0
@@ -906,14 +957,15 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("cycle")
         p.set_defaults(func=func)
 
-    p = sp.add_parser("lock", help="Gate 1: lock the contract")
+    p = sp.add_parser("seal", aliases=["lock"], help="Gate 1: seal the acceptance criteria (alias: lock)")
     p.add_argument("cycle")
     p.add_argument("--git", action="store_true", help="commit and tag")
     p.add_argument("--skip-red", action="store_true")
-    p.add_argument("--relock", action="store_true", help="human only: lock a new version")
+    p.add_argument("--reseal", "--relock", dest="relock", action="store_true",
+                   help="human only: seal a new version")
     p.set_defaults(func=cmd_lock)
 
-    p = sp.add_parser("check-lock")
+    p = sp.add_parser("check-seal", aliases=["check-lock"], help="check the seal (alias: check-lock)")
     p.add_argument("cycle")
     p.add_argument("--ref")
     p.add_argument("--config")
