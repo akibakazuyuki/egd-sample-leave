@@ -12,7 +12,11 @@
     "alternatives": [
       "0日として受け付ける"
     ],
-    "status": "pending"
+    "status": "approved",
+    "promoted_to": [
+      "EX-016"
+    ],
+    "approved_by": "kazu, Gate 2 (2026-11-25) / v2 Gate 1 (2026-12-01)"
   },
   {
     "id": "AS-002",
@@ -28,7 +32,9 @@
     "alternatives": [
       "午前・午後に分けて同じ日に2回まで可"
     ],
-    "status": "pending"
+    "status": "superseded",
+    "superseded_by": "contract v2 (EX-003, EX-012〜EX-015)",
+    "approved_by": "kazu, Gate 2 (2026-11-25) / v2 Gate 1 (2026-12-01)"
   },
   {
     "id": "AS-003",
@@ -43,7 +49,11 @@
     "alternatives": [
       "範囲外は土日だけ除外して受け付ける"
     ],
-    "status": "pending"
+    "status": "approved",
+    "promoted_to": [
+      "EX-017"
+    ],
+    "approved_by": "kazu, Gate 2 (2026-11-25) / v2 Gate 1 (2026-12-01)"
   },
   {
     "id": "AS-004",
@@ -56,7 +66,8 @@
     "alternatives": [
       "次サイクルでログインと本人以外の申請禁止を追加"
     ],
-    "status": "pending"
+    "status": "approved",
+    "approved_by": "kazu, Gate 2 (2026-11-25) / v2 Gate 1 (2026-12-01)"
   },
   {
     "id": "AS-005",
@@ -135,7 +146,8 @@
     "type": "C",
     "reversible": true,
     "alternatives": [],
-    "status": "pending"
+    "status": "approved",
+    "approved_by": "kazu, Gate 2 (2026-11-25) / v2 Gate 1 (2026-12-01)"
   },
   {
     "id": "AS-012",
@@ -157,7 +169,9 @@
     "type": "C",
     "reversible": true,
     "alternatives": [],
-    "status": "pending"
+    "status": "superseded",
+    "superseded_by": "contract v2 (EX-003, EX-012〜EX-015)",
+    "approved_by": "kazu, Gate 2 (2026-11-25) / v2 Gate 1 (2026-12-01)"
   },
   {
     "id": "AS-014",
@@ -168,7 +182,8 @@
     "type": "C",
     "reversible": true,
     "alternatives": [],
-    "status": "pending"
+    "status": "approved",
+    "approved_by": "kazu, Gate 2 (2026-11-25) / v2 Gate 1 (2026-12-01)"
   },
   {
     "id": "AS-015",
