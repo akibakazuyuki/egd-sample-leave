@@ -1,11 +1,11 @@
 {
   "cycle": "C-001",
-  "at": "2026-11-24T22:59:04+00:00",
-  "ref": "egd/C-001/v1",
+  "at": "2026-12-01T06:35:20+00:00",
+  "ref": null,
   "lock": {
     "ok": true,
-    "version": 1,
-    "ref": "egd/C-001/v1",
+    "version": 2,
+    "ref": null,
     "changed": [],
     "missing": [],
     "added": [],
@@ -17,10 +17,12 @@
       ".egd/cycles/C-001/assumptions.json",
       ".egd/cycles/C-001/contract.lock",
       ".egd/cycles/C-001/contract.yaml",
+      ".egd/cycles/C-001/decisions.json",
       ".egd/cycles/C-001/evidence/EX-001_one-day.png",
       ".egd/cycles/C-001/evidence/EX-002_no-balance.png",
       ".egd/cycles/C-001/evidence/EX-010_holiday.png",
       ".egd/cycles/C-001/metrics.json",
+      ".egd/cycles/C-001/report.md",
       ".egd/cycles/C-001/verify.json",
       "src/leave/holidays.py",
       "src/leave/service.py",
@@ -45,13 +47,19 @@
       "EX-008": "pass",
       "EX-009": "pass",
       "EX-010": "pass",
-      "EX-011": "pass"
+      "EX-011": "pass",
+      "EX-012": "pass",
+      "EX-013": "pass",
+      "EX-014": "pass",
+      "EX-015": "pass",
+      "EX-016": "pass",
+      "EX-017": "pass"
     },
     "ok": true
   },
   "regression": {
     "exit_code": 0,
-    "total": 9,
+    "total": 14,
     "failed": 0,
     "ok": true
   },
