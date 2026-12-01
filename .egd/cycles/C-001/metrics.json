@@ -48,6 +48,12 @@
     {
       "event": "report_generated",
       "at": "2026-12-01T06:35:40+00:00"
+    },
+    {
+      "event": "gate2_accept",
+      "at": "2026-12-01T06:41:16+00:00",
+      "decision": "accept",
+      "note": "受入基準v2をkazuがPR #3のマージで受け入れ（2026-12-01）"
     }
   ]
 }
