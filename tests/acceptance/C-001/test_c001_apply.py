@@ -1,4 +1,4 @@
-"""C-001 受入テスト。具体例（contract.yaml）と1対1に対応する。ロック後は変更不可。"""
+"""C-001 受入テスト。具体例（contract.yaml）と1対1に対応する。シール後は変更不可。v2：半日の午前・午後（2026-11-25）。"""
 import random
 from datetime import date, timedelta
 
@@ -35,7 +35,7 @@ def test_EX_002_no_balance():
 
 def test_EX_003_half_day_success():
     svc, store = service(0.5)
-    svc.apply("E001", date(2026, 12, 2), amount=0.5)
+    svc.apply("E001", date(2026, 12, 2), amount=0.5, half="am")
     assert balance(store) == 0
 
 
@@ -95,6 +95,54 @@ def test_EX_011_past_date_rejected():
     assert balance(store) == 5
 
 
+def morning_taken(balance_left):
+    svc, store = service(balance_left + 0.5)
+    svc.apply("E001", date(2026, 12, 2), amount=0.5, half="am")
+    assert balance(store) == balance_left
+    return svc, store
+
+
+def test_EX_012_afternoon_after_morning():
+    svc, store = morning_taken(4.5)
+    svc.apply("E001", date(2026, 12, 2), amount=0.5, half="pm")
+    assert balance(store) == 4
+
+
+def test_EX_013_same_half_twice_rejected():
+    svc, store = morning_taken(4.5)
+    with pytest.raises(LeaveError, match="申請済みの日と重なっています"):
+        svc.apply("E001", date(2026, 12, 2), amount=0.5, half="am")
+    assert balance(store) == 4.5
+
+
+def test_EX_014_full_day_after_half_rejected():
+    svc, store = morning_taken(4.5)
+    with pytest.raises(LeaveError, match="申請済みの日と重なっています"):
+        svc.apply("E001", date(2026, 12, 2))
+    assert balance(store) == 4.5
+
+
+def test_EX_015_half_without_am_pm():
+    svc, store = service(5)
+    with pytest.raises(LeaveError, match="午前か午後を指定してください"):
+        svc.apply("E001", date(2026, 12, 2), amount=0.5)
+    assert balance(store) == 5
+
+
+def test_EX_016_weekend_only_rejected():
+    svc, store = service(5)
+    with pytest.raises(LeaveError, match="休日だけの申請はできません"):
+        svc.apply("E001", date(2026, 12, 5), date(2026, 12, 6))
+    assert balance(store) == 5
+
+
+def test_EX_017_outside_holiday_data():
+    svc, store = service(5)
+    with pytest.raises(LeaveError, match="この期間の祝日情報がないため申請できません"):
+        svc.apply("E001", date(2028, 1, 5))
+    assert balance(store) == 5
+
+
 def test_invariants_random_sequences():
     """不変条件：残日数は負にならない。不可の申請は状態を変えない。"""
     rng = random.Random(20261201)
@@ -104,9 +152,10 @@ def test_invariants_random_sequences():
             start = TODAY + timedelta(days=rng.randint(-3, 60))
             end = start + timedelta(days=rng.randint(0, 6)) if rng.random() < 0.5 else None
             amount = rng.choice([1.0, 0.5, 0.25]) if end is None else 1.0
+            half = rng.choice(["am", "pm"]) if amount == 0.5 else None
             before = (balance(store), set(svc.applied_dates("E001")))
             try:
-                svc.apply("E001", start, end, amount=amount)
+                svc.apply("E001", start, end, amount=amount, half=half)
             except LeaveError:
                 assert (balance(store), svc.applied_dates("E001")) == before
             assert balance(store) >= 0
