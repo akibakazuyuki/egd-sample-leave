@@ -44,6 +44,10 @@
     {
       "event": "report_generated",
       "at": "2026-12-01T06:35:36+00:00"
+    },
+    {
+      "event": "report_generated",
+      "at": "2026-12-01T06:35:40+00:00"
     }
   ]
 }
