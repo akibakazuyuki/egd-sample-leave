@@ -50,3 +50,39 @@ def test_today_is_reevaluated_each_call():
     v.apply("E", date(2026, 12, 2))                 # 12/1時点では未来
     with pytest.raises(LeaveError, match="過去"):
         v.apply("E", date(2026, 12, 2))             # 12/3時点では過去
+
+
+def test_pm_then_am_same_day():
+    v, s = svc()
+    v.apply("E", date(2026, 12, 2), amount=0.5, half="pm")
+    v.apply("E", date(2026, 12, 2), amount=0.5, half="am")
+    assert s.get("E").balance == 4
+    assert v.applied_slots("E") == {date(2026, 12, 2): {"am", "pm"}}
+
+
+def test_full_day_blocks_both_halves():
+    v, _ = svc()
+    v.apply("E", date(2026, 12, 2))
+    for half in ("am", "pm"):
+        with pytest.raises(LeaveError, match="重なって"):
+            v.apply("E", date(2026, 12, 2), amount=0.5, half=half)
+
+
+def test_period_overlapping_a_half_day_rejected():
+    v, s = svc()
+    v.apply("E", date(2026, 12, 8), amount=0.5, half="pm")
+    with pytest.raises(LeaveError, match="重なって"):
+        v.apply("E", date(2026, 12, 7), date(2026, 12, 9))
+    assert s.get("E").balance == 4.5
+
+
+def test_unknown_half_rejected():
+    v, _ = svc()
+    with pytest.raises(LeaveError, match="午前か午後"):
+        v.apply("E", date(2026, 12, 2), amount=0.5, half="evening")
+
+
+def test_half_ignored_for_full_day():
+    v, s = svc()
+    v.apply("E", date(2026, 12, 2), half="am")
+    assert v.applied_slots("E") == {date(2026, 12, 2): {"am", "pm"}}

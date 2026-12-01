@@ -195,5 +195,35 @@
     "reversible": true,
     "alternatives": [],
     "status": "pending"
+  },
+  {
+    "id": "AS-016",
+    "decision": "1日の申請で午前・午後が指定されても無視し、1日として扱う",
+    "reason": "受入基準に記載がなく、画面からは指定できない組み合わせのため",
+    "by": "implementer",
+    "examples": [
+      "EX-001"
+    ],
+    "type": "B",
+    "reversible": true,
+    "alternatives": [
+      "エラーにする"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "AS-017",
+    "decision": "画面の単位は「1日」「半日（午前）」「半日（午後）」の3択にし、申請済みの日は半日なら（午前）（午後）を付けて表示する",
+    "reason": "午前・午後を選べるようにするための表示方法",
+    "by": "implementer",
+    "examples": [
+      "EX-012"
+    ],
+    "type": "B",
+    "reversible": true,
+    "alternatives": [
+      "半日を選んだときだけ午前・午後の欄を出す"
+    ],
+    "status": "pending"
   }
 ]

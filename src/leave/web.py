@@ -21,10 +21,21 @@ def today() -> date:
 SERVICE = LeaveService(STORE, today=today)
 
 
+HALF_LABEL = {"am": "午前", "pm": "午後"}
+# 画面の「単位」の選択肢 -> (日数, 時間帯)
+UNITS = {"1": (1.0, None), "am": (0.5, "am"), "pm": (0.5, "pm")}
+
+
+def label(d: date, slots: set) -> str:
+    if len(slots) == 1:
+        return f"{d.isoformat()}（{HALF_LABEL[next(iter(slots))]}）"
+    return d.isoformat()
+
+
 def page(message: str = "", ok: bool = True) -> bytes:
     rows = "".join(
         f"<tr><td>{escape(e.id)}</td><td>{escape(e.name)}</td><td id='bal-{escape(e.id)}'>{e.balance:g}</td>"
-        f"<td>{', '.join(d.isoformat() for d in sorted(SERVICE.applied_dates(e.id))) or '-'}</td></tr>"
+        f"<td>{', '.join(label(d, s) for d, s in sorted(SERVICE.applied_slots(e.id).items())) or '-'}</td></tr>"
         for e in STORE.employees.values())
     options = "".join(f"<option value='{escape(e.id)}'>{escape(e.id)} {escape(e.name)}</option>"
                       for e in STORE.employees.values())
@@ -37,7 +48,7 @@ def page(message: str = "", ok: bool = True) -> bytes:
 従業員 <select name=emp>{options}</select>
 開始日 <input type=date name=start required>
 終了日 <input type=date name=end>
-<select name=amount><option value=1>1日</option><option value=0.5>半日</option></select>
+<select name=unit><option value=1>1日</option><option value=am>半日（午前）</option><option value=pm>半日（午後）</option></select>
 <button type=submit>申請</button></form>
 <h2>従業員一覧</h2><table border=1><tr><th>ID</th><th>氏名</th><th>有給残日数</th><th>申請済みの日</th></tr>{rows}</table>"""
     return html.encode("utf-8")
@@ -60,7 +71,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             start = date.fromisoformat(form["start"])
             end = date.fromisoformat(form["end"]) if form.get("end") else None
-            days = SERVICE.apply(form["emp"], start, end, amount=float(form.get("amount", 1)))
+            amount, half = UNITS[form.get("unit", "1")]
+            days = SERVICE.apply(form["emp"], start, end, amount=amount, half=half)
             self._send(page(f"{days:g}日の申請を受け付けました", ok=True))
         except LeaveError as e:
             self._send(page(str(e), ok=False))
